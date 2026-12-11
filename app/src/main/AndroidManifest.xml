@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      Two names, on purpose:
+        * app_name       - the launcher label, short enough to fit under a home-screen icon.
+        * app_name_full  - the product name, used everywhere the app names itself
+                           (recents task description, app info, the Appearance sheet).
+
+      The launcher resolves the label of the activity that owns the LAUNCHER filter, so the home
+      screen keeps showing "Calculator" while the app is YS-Calculator everywhere else.
+    -->
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name_full"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.OneUICalculator">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.OneUICalculator"
+            android:windowSoftInputMode="stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

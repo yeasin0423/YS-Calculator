@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher label: what the home screen and the app drawer print under the icon. -->
+    <string name="app_name">Calculator</string>
+    <!-- Product name: what the app calls itself in recents, in app info and in the Appearance sheet. -->
+    <string name="app_name_full">YS-Calculator</string>
+</resources>

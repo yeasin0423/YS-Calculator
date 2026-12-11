@@ -1,0 +1,55 @@
+# Baseline profile: what ART should compile ahead of time so the first launch does not have to
+# interpret it. AGP merges this with the profiles that Compose and the AndroidX libraries ship, hands
+# the result to R8 to be rewritten against the obfuscated names, and profileinstaller installs it on
+# the device.
+#
+# Format notes, because the parser is strict:
+#   * a *method* rule carries flags - H = hot, S = startup, P = post-startup - then the signature;
+#   * a *class* rule is just the descriptor and takes no flags at all.
+# The S flag is the one that matters for launch: startup methods are compiled at install/update time,
+# which is why the first frame after a cold start no longer waits on the interpreter.
+
+# --- entry point: the only methods worth naming individually --------------------------------
+HSPLcom/ys/calculator/MainActivity;-><init>()V
+HSPLcom/ys/calculator/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/ys/calculator/MainActivity;->applyTaskDescription(Ljava/lang/String;)V
+
+# --- first composition: theme, root layout, display, keypad ---------------------------------
+Lcom/ys/calculator/ui/CalculatorAppKt;
+Lcom/ys/calculator/ui/CalculatorScreenKt;
+Lcom/ys/calculator/ui/KeypadKt;
+Lcom/ys/calculator/ui/ComponentsKt;
+Lcom/ys/calculator/ui/theme/ThemeKt;
+Lcom/ys/calculator/ui/theme/MonetPalette;
+Lcom/ys/calculator/ui/theme/OneUiColors;
+Lcom/ys/calculator/ui/theme/OneUiColors$Companion;
+
+# --- state that the first frame reads --------------------------------------------------------
+Lcom/ys/calculator/ui/CalculatorViewModel;
+Lcom/ys/calculator/ui/CalcState;
+Lcom/ys/calculator/ui/ConverterState;
+Lcom/ys/calculator/data/CalculatorStore;
+Lcom/ys/calculator/data/AppSettings;
+Lcom/ys/calculator/logic/NumberFormatter;
+Lcom/ys/calculator/logic/Units;
+Lcom/ys/calculator/logic/Symbols;
+
+# --- Compose/AndroidX classes the first frame walks through ----------------------------------
+Landroidx/compose/runtime/Recomposer;
+Landroidx/compose/runtime/ComposerImpl;
+Landroidx/compose/runtime/SlotTable;
+Landroidx/compose/runtime/changelist/ComposerChangeListWriter;
+Landroidx/compose/ui/platform/AndroidComposeView;
+Landroidx/compose/ui/node/LayoutNode;
+Landroidx/compose/ui/node/MeasureAndLayoutDelegate;
+Landroidx/compose/ui/text/TextMeasurer;
+Landroidx/compose/ui/text/android/StaticLayoutFactory;
+Landroidx/compose/foundation/BackgroundKt;
+Landroidx/compose/foundation/layout/BoxKt;
+Landroidx/compose/foundation/layout/ColumnKt;
+Landroidx/compose/foundation/layout/RowKt;
+Landroidx/activity/ComponentActivity;
+Landroidx/activity/compose/ComponentActivityKt;
+Landroidx/lifecycle/compose/LifecycleEffectKt;
+Landroidx/core/view/WindowCompat;
+Landroidx/core/view/WindowInsetsControllerCompat;
