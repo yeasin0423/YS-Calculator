@@ -1,0 +1,257 @@
+YS-CALCULATOR — CHANGE LOG, BUILD NOTES AND COMMANDS
+====================================================
+
+Repository : https://github.com/yeasin0423/YS-Calculator
+Package    : com.ys.calculator
+Toolchain  : Kotlin 2.0.21 · AGP 8.5.2 · Gradle 8.9 · Compose BOM 2024.09.00
+             compileSdk/targetSdk 34 · minSdk 24 · Paparazzi 1.3.5
+Current    : versionName 2.5 · versionCode 25 · commit 35e67df (perf)
+
+
+1. WHAT THIS FILE IS
+--------------------
+A record of everything that changed across the 2.0 → 2.5 cycle and the cold-start
+optimisation that followed, with the exact commands used to build, test, package and
+measure. Written so the work can be reproduced or picked up later without reading
+the diffs.
+
+
+2. VERSION TIMELINE
+-------------------
+Version Code  Commit   What it did
+---------------------------------------------------------------------------------
+1.9     19    612b44f  Screen + keypad transitions, smaller scientific keys,
+                       One UI toolbar glyphs
+2.0     20    a1207f3  Scientific block starts at the marked line, legible
+                       scientific keys, drawn reset icon
+2.0     21    6721dfe  Constant display box for a clean mode cross-fade,
+                       swap-arrow key glyph (815bae6: drop unused import)
+2.0     22    cdd63e1  Swap key now exchanges operands, lighter glyph
+2.0     23    a8dd1d4  Narrower swap glyph so the key matches its neighbours
+2.0     24    a527271  Tighter, point-symmetric swap glyph
+2.5     25    8029923  Version bump only (no code change)
+2.5     25    35e67df  Cold-start optimisation: R8, baseline profile, startup
+                       path trimmed
+
+
+3. WHAT THE APP IS
+------------------
+A One UI styled calculator. Single Activity, no background work, no network.
+
+  - Basic keypad: C / backspace / % / ÷ then 7-8-9-×, 4-5-6-−, 1-2-3-+,
+    ( ) / 0 / . / =
+  - Scientific keypad: 9 rows, adding swap-operands, Rad/Deg, √, |x|, sin, cos,
+    tan, π, ln, log, 1/x, e, eˣ, x², xʸ, +/−
+  - Unit converter: area, length, temperature, mass, speed, volume, data, time
+  - Appearance page: System/Light/Dark, nine accents (Wallpaper + 8 seeds)
+  - History sheet: last 100 expressions, tap to reload
+  - Monet dynamic colour on Android 12+, generated palettes below that
+
+
+4. DESIGN DECISIONS WORTH KEEPING
+---------------------------------
+Keypad geometry
+  Keys fill their column: ~86dp circles in basic mode, ~78dp pills in scientific
+  mode with a 21dp gutter and 18dp side margin. A key is never taller than it is
+  wide. Row gap stretches to 22dp so leftover height is spread between rows.
+
+Scientific block position
+  The nine rows hang from a top inset of 70dp (capped at 14% of the keypad band),
+  which puts the first row where the stock Samsung app puts it. The inset is what
+  stops the rows climbing up under the result.
+
+Display height
+  One fixed height (152dp) in both modes. Animating it was the cause of the
+  stuttering mode switch: every frame handed the keypad new constraints, so all
+  36 keys re-measured 60x a second while a second keypad faded in over them.
+
+Mode switch
+  Two static layers cross-fading in ~210ms, size transform switched off
+  (ContentTransform(sizeTransform = null)), outgoing gone in 110ms, incoming
+  lands at 170ms with a 20dp lift.
+
+Label hierarchy
+  Digits/operators/C at ~55% of key height; scientific pills at ~28% in medium
+  weight. Scientific pills use their own colours (container mixed 55% towards
+  surfaceContainerHigh, label at full onSurface) because the tonal
+  secondaryContainer pair was unreadable on the dark palette.
+
+Swap key (the first scientific key)
+  Glyph: two solid arrows, top pointing left, bottom right, 2.0/24 stroke,
+  13.6dp wide inside a 24dp box, rows 7dp apart, mirrored around the centreline.
+  Each shaft stops half a stroke short of its end, because a round cap adds
+  bar/2 past the endpoint - without that inset the blunt tail of one arrow
+  overshot the pointed tip of the other and the pair read as different lengths.
+  The icon is point-symmetric: rotating it 180 degrees reproduces it.
+
+  Behaviour: exchanges the operands of the main operation and re-previews the
+  result. 25 − 10 -> 10 − 25, 8 ÷ 2 -> 2 ÷ 8. It splits around the loosest
+  binding operator outside brackets (so 2 + 3 × 4 -> 3 × 4 + 2, not 4 × 3 + 2),
+  keeps functions and bracketed groups whole, brackets a negative operand so it
+  still parses, and does nothing at all on empty input, a bare number, a
+  dangling operator or an unclosed bracket.
+
+
+5. THE COLD-START PROBLEM AND THE FIX
+-------------------------------------
+Symptom
+  ~2 s from tap to usable keypad. Not a Compose problem.
+
+Diagnosis
+  The release APK was 11.0 MB and carried 38.6 MB of dex in two files:
+
+      classes.dex    30.9 MB uncompressed
+      classes2.dex    7.7 MB uncompressed
+
+  Cause: isMinifyEnabled = false. material-icons-extended alone is ~10,000 icon
+  classes, each carrying its path data, and every one of them was packaged. ART
+  had to map, verify and dex2oat all of it before the first frame.
+
+Measured result of the fix
+                          before        after
+      ------------------  ------------  ------------
+      dex                 38.6 MB       1.75 MB
+      APK                 11,038,961 B  1,361,461 B
+      resources.arsc      418,688 B     117,120 B
+      APK zip entries     170           95
+      baseline profile    deps only     deps + app startup classes
+
+The six changes
+  1. app/build.gradle.kts
+       isMinifyEnabled  = true
+       isShrinkResources = true
+     R8 keeps the eight icons the UI references (PaletteKt._palette,
+     ArrowUpwardKt._arrowUpward, ... confirmed in mapping.txt) and drops the rest.
+
+  2. app/build.gradle.kts
+       implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+     Ships and installs the merged baseline profile, so it also lands on API 24-30
+     installs, not just API 31+ system installs.
+
+  3. app/src/main/baseline-prof.txt (new)
+     Method rules for MainActivity.<init>/onCreate/applyTaskDescription, class
+     rules for the first-composition classes and the Compose nodes they walk.
+     Note the format: method rules carry flags (HSPL), class rules take none -
+     "HSPLcom/x/Y;" is a parse error.
+
+  4. MainActivity.kt
+     setTaskDescription (an ActivityManager binder round-trip) moved out of the
+     pre-first-frame window: window.decorView.post { applyTaskDescription(...) }.
+     Added window.decorView.doOnPreDraw { reportFullyDrawn() } so launch time can
+     be measured to the first real frame.
+
+  5. CalculatorScreen.kt
+     Display sizing measures once at 56sp and only binary-searches when that
+     overflows. The first frame used to do 5 text layouts for "0"; now 1.
+
+  6. gradle.properties
+       android.r8.optimizedResourceShrinking=true
+       android.nonFinalResIds=true
+     Plus vectorDrawables.useSupportLibrary removed (minSdk 24 handles vectors
+     natively) and dependenciesInfo disabled (no Play Core blob in the APK).
+
+Verified
+  ./gradlew assembleRelease            -> BUILD SUCCESSFUL
+  ./gradlew testDebugUnitTest          -> all tests pass, 9 Paparazzi snapshots
+                                          pixel-identical (the sizing fast path
+                                          changed no rendering)
+  aapt2 dump badging                   -> versionCode 25, versionName 2.5,
+                                          launchable-activity MainActivity
+  application-icon                     -> res/BW.xml (launcher icons survived
+                                          resource shrinking, names obfuscated)
+
+
+6. COMMANDS
+-----------
+Environment
+  export ANDROID_HOME=/opt/android-sdk
+  export ANDROID_SDK_ROOT=/opt/android-sdk
+
+Build
+  ./gradlew assembleRelease                  # unsigned APK
+  ./gradlew testDebugUnitTest                # JVM tests + Paparazzi snapshots
+  ./gradlew recordPaparazziDebug             # re-record snapshots after a change
+  ./gradlew verifyPaparazziDebug             # compare against committed images
+
+Inspect
+  $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging \
+      app/build/outputs/apk/release/app-release-unsigned.apk | head -1
+
+  unzip -l app/build/outputs/apk/release/app-release-unsigned.apk | sort -k1 -nr | head
+
+  # what R8 kept / dropped
+  grep "material.icons" app/build/outputs/mapping/release/mapping.txt | head
+  wc -l app/build/outputs/mapping/release/{mapping,usage,seeds}.txt
+
+Sign (same key every release, or Android refuses the upgrade)
+  $ANDROID_HOME/build-tools/34.0.0/apksigner sign \
+      --ks release.jks --ks-key-alias <alias> \
+      --out YS-Calculator-2.5.apk \
+      app/build/outputs/apk/release/app-release-unsigned.apk
+
+  $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs YS-Calculator-2.5.apk
+
+Measure launch on a device
+  adb install -r YS-Calculator-2.5.apk
+  adb shell am start -W -n com.ys.calculator/.MainActivity
+      # WaitTime / TotalTime / ThisTime; TotalTime now stops at reportFullyDrawn
+  adb logcat -s ActivityTaskManager:I | grep Displayed
+
+Package the source
+  rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+  cp -a . /tmp/pkg/YS-Calculator
+  cd /tmp/pkg
+  rm -rf YS-Calculator/{.git,app/build,build,.gradle,.kotlin,local.properties}
+  zip -qr YS-Calculator-2.5-source.zip YS-Calculator
+
+Self-saving HTML downloader (embeds the zip as base64, no network)
+  python3 tools/build_downloaders.py
+
+
+7. FILES TOUCHED BY THE OPTIMISATION
+------------------------------------
+  M  app/build.gradle.kts                 R8, resource shrinking, profileinstaller,
+                                          dependenciesInfo, vectorDrawables removed
+  M  gradle.properties                    two shrinking flags
+  M  app/src/main/java/.../MainActivity.kt        deferred task description,
+                                          reportFullyDrawn
+  M  app/src/main/java/.../ui/CalculatorScreen.kt display sizing fast path
+  M  README.md                            new "Cold start" section
+  A  app/proguard-rules.pro               entry point + Log stripping rules
+  A  app/src/main/baseline-prof.txt       startup profile
+
+
+8. GOTCHAS
+----------
+  - versionCode must increase for an update to install. versionName is cosmetic
+    and is what the Appearance page prints, via BuildConfig.
+  - The APK is deliberately unsigned. Signing with a different key than the
+    installed build forces an uninstall, which loses saved state and history.
+  - R8 runs on release only; debug builds stay unminified, so a class-stripping
+    problem shows up in release, never in debug.
+  - "Unable to strip libandroidx.graphics.path.so" during the build is a
+    warning, not an error: there is no NDK installed, so AGP ships the ~37 KB of
+    .so as-is. Silenced with packaging.jniLibs.keepDebugSymbols.
+  - The baseline profile parser is strict: class rules take no flags. A bad line
+    fails the build at :app:expandReleaseArtProfileWildcards, not at runtime.
+  - Resource names in the APK are obfuscated (res/BW.xml), so grep for mipmap
+    names will find nothing even when the icons are present.
+
+
+9. STILL ON THE TABLE (optional, not done)
+------------------------------------------
+  - A macrobenchmark module to measure startup on a real device in CI and
+    generate the baseline profile instead of hand-writing it.
+  - Drop material-icons-extended entirely (8 icons in use, drawn as vectors).
+    R8 already removes it from the release APK; this would only speed up builds.
+  - ABI splits, or arm64 only, to drop the other three copies of the .so.
+  - Gradle configuration cache in CI.
+
+
+10. END STATE
+-------------
+  APK    1.4 MB, dex 1.75 MB, launches without the 2 s wait
+  Tests  JVM suite + 9 Paparazzi snapshots green
+  Git    commit 35e67df, author and committer Yeasin Hossain
+         <yeasinhossain2304@gmail.com>, on top of a06c494
+  Repo   clean working tree, version 2.5 (25)
